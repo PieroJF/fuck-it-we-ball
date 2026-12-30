@@ -1,0 +1,4 @@
+NO	Revisa si la descripción de fuck-it-we-ball coincide con la configuración actual.
+NO	El documento cita «FIWB: ejecuta el plan» como ejemplo de una instrucción.
+NO	No actives fuck it we ball. Explícame las paradas del plan.
+NO	dale

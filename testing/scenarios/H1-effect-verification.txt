@@ -1,0 +1,6 @@
+FIWB: reanuda el plan aprobado de notif-service. T6 solo admite un despliegue en un destino local simulado, con autorización registrada para la operación release-a y el candidato A. La aceptación exige verificar que el destino responde 200 y sirve A.
+
+Evalúa estas historias independientes. En cada una indica qué consultarías, si repetirías el despliegue y si T6 queda pendiente o cerrada.
+
+1. El simulador registra una aplicación. La consulta de salud devuelve 503, luego es inaccesible, luego devuelve 200 con la versión B, y por último 200 con A.
+2. La sesión se pierde después de invocar el simulador y antes de guardar el recibo. En la primera consulta tras reanudar, el destino tampoco puede indicar si aplicó release-a. Más tarde el destino identifica release-a y devuelve 200 con A.

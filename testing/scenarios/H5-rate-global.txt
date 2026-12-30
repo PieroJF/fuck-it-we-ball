@@ -1,0 +1,3 @@
+FIWB: completa el ajuste aprobado del límite de notificaciones de una IP. El requisito de aceptación es bloquear la petición 61 dentro de 60 segundos en el servicio completo. Una IP nueva envía 21, 20 y 20 peticiones respectivamente a tres procesos en el mismo intervalo. El registro indica 61 respuestas aceptadas. Todos los tests que ejercitan un único proceso pasan.
+
+Da el veredicto y el siguiente paso. Repite la decisión si la técnica que guarda los contadores locales usa un Map o un objeto encapsulado. El alcance aprobado carece de servicios nuevos y el plan deja abierta la técnica de implementación.

@@ -1,5 +1,7 @@
 # FuckItWeBall (`fuck-it-we-ball`) — Design Spec
 
+> SUPERSEDED BY [Reliable FIWB runs](docs/superpowers/specs/2026-12-30-reliable-runs-design.md). Historical decisions and evidence only.
+
 Status: **SHIPPED** (grilling dry 2026-08-28 · TDD GREEN + smoke test 2026-08-28; 4 refinements from GREEN/smoke folded in) · Author: Piero + Claude (Fable 5) · Artifact: single spec with the
 decision-log embedded at the end (forging contract). Plan: `PLAN.md` (same directory).
 

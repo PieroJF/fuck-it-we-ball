@@ -1,307 +1,183 @@
 [CmdletBinding()]
 param(
-    [string]$RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
-    [string]$CodexAgentsPath = (Join-Path $env:USERPROFILE '.codex\AGENTS.md'),
-    [string]$ClaudeInstructionsPath = (Join-Path $env:USERPROFILE '.claude\CLAUDE.md'),
-    [string]$ProjectContextPath = (Join-Path $env:USERPROFILE '.agents\skills\project-context\SKILL.md'),
-    [string]$ClaudeProjectContextPath = (Join-Path $env:USERPROFILE '.claude\skills\project-context\SKILL.md'),
-    [string]$ClaudeSkillPath = (Join-Path $env:USERPROFILE '.claude\skills\fuck-it-we-ball\SKILL.md'),
-    [string]$CodexSkillPath = (Join-Path $env:USERPROFILE '.agents\skills\fuck-it-we-ball\SKILL.md')
+    [string]$RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
+    [ValidateSet('Portable', 'Direct', 'Generated')]
+    [string]$Profile = 'Portable',
+    [string[]]$InstalledSkillPath = @()
 )
 
 $ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'runtime-contract.ps1')
 
 $skillPath = Join-Path $RepositoryRoot 'SKILL.md'
 $readmePath = Join-Path $RepositoryRoot 'README.md'
 $skill = Get-Content -Raw -LiteralPath $skillPath
 $readme = Get-Content -Raw -LiteralPath $readmePath
-$codexAgents = Get-Content -Raw -LiteralPath $CodexAgentsPath
-$claudeInstructions = Get-Content -Raw -LiteralPath $ClaudeInstructionsPath
-$projectContext = Get-Content -Raw -LiteralPath $ProjectContextPath
-$claudeProjectContext = Get-Content -Raw -LiteralPath $ClaudeProjectContextPath
 $results = [System.Collections.Generic.List[object]]::new()
 
 function Add-ContractResult {
-    param(
-        [Parameter(Mandatory)] [string]$Name,
-        [Parameter(Mandatory)] [bool]$Passed,
-        [Parameter(Mandatory)] [string]$Requirement
-    )
+    param([string]$Name, [bool]$Passed, [string]$Requirement)
 
-    $results.Add([pscustomobject]@{
-        Name = $Name
-        Passed = $Passed
-        Requirement = $Requirement
-    })
-}
-
-function Get-RuntimeContract {
-    param([Parameter(Mandatory)] [string]$Text)
-
-    $pattern = '(?s)<!-- fiwb-runtime-contract:start -->\s*```json\s*(?<json>\{.*?\})\s*```\s*<!-- fiwb-runtime-contract:end -->'
-    $match = [regex]::Match($Text, $pattern)
-    if (-not $match.Success) {
-        return $null
-    }
-
-    try {
-        return $match.Groups['json'].Value | ConvertFrom-Json -Depth 20
-    }
-    catch {
-        return $null
-    }
-}
-
-function Test-ExactString {
-    param(
-        [AllowNull()] [object]$Actual,
-        [Parameter(Mandatory)] [string]$Expected
-    )
-
-    return $Actual -is [string] -and $Actual -ceq $Expected
-}
-
-function Test-NormalizedAdapter {
-    param([AllowNull()] [object]$Contract)
-
-    if ($null -eq $Contract) {
-        return $false
-    }
-
-    $capture = @($Contract.git.capture)
-    return $Contract.schema -is [long] -and $Contract.schema -eq 1 -and
-        (Test-ExactString $Contract.invocations.claude '/fuck-it-we-ball') -and
-        (Test-ExactString $Contract.invocations.codex '$fuck-it-we-ball') -and
-        (Test-ExactString $Contract.tools.selection 'callable-agent-and-models') -and
-        (Test-ExactString $Contract.tools.question_selection 'AskUserQuestion-if-callable-else-plain-text') -and
-        (Test-ExactString $Contract.tools.question_formats.AskUserQuestion '2-4-options-recommended-first') -and
-        (Test-ExactString $Contract.tools.question_formats.'plain-text' 'single-direct-no-option-list') -and
-        $Contract.tools.plain_text_terminal -is [bool] -and $Contract.tools.plain_text_terminal -and
-        (Test-ExactString $Contract.tools.missing_agent 'park-needs-user') -and
-        (Test-ExactString $Contract.tools.claude.agent 'Agent') -and
-        (Test-ExactString $Contract.tools.claude.question 'AskUserQuestion') -and
-        (Test-ExactString $Contract.tools.claude.workflow 'Workflow') -and
-        (Test-ExactString $Contract.tools.claude.workflow_unit 'agent') -and
-        $Contract.tools.claude.workflow_model_required -is [bool] -and
-        $Contract.tools.claude.workflow_model_required -and
-        (Test-ExactString $Contract.tools.claude.agent_effort_field 'only-if-exposed') -and
-        $Contract.tools.claude.dispatch_effort_declaration_required -is [bool] -and
-        $Contract.tools.claude.dispatch_effort_declaration_required -and
-        $Contract.tools.claude.workflow_effort_required -is [bool] -and
-        $Contract.tools.claude.workflow_effort_required -and
-        (Test-ExactString $Contract.tools.codex.agent 'spawn_agent') -and
-        (Test-ExactString $Contract.tools.codex.question 'plain-text') -and
-        (Test-ExactString $Contract.tools.codex.task_list 'only-if-exposed') -and
-        (Test-ExactString $Contract.tools.codex.fork_turns 'none') -and
-        (Test-ExactString $Contract.tools.codex.reasoning_effort 'xhigh') -and
-        (Test-ExactString $Contract.models.claude.implementation 'sonnet') -and
-        (Test-ExactString $Contract.models.claude.judgment 'opus') -and
-        (Test-ExactString $Contract.models.claude.trivial 'haiku') -and
-        (Test-ExactString $Contract.models.codex.implementation 'gpt-5.6-terra') -and
-        (Test-ExactString $Contract.models.codex.judgment 'gpt-5.6-sol') -and
-        (Test-ExactString $Contract.models.codex.trivial 'gpt-5.6-luna') -and
-        (Test-ExactString $Contract.models.effort 'xhigh') -and
-        (Test-ExactString $Contract.persistence.done_checkbox 'checked') -and
-        (Test-ExactString $Contract.persistence.parked_checkbox 'unchecked') -and
-        (Test-ExactString $Contract.persistence.resume_state 'latest-run-log') -and
-        (Test-ExactString $Contract.persistence.parked_redispatch 'only-after-user-unblocks') -and
-        (Test-ExactString $Contract.persistence.bookkeeping_scope 'one-task-per-commit') -and
-        (Test-ExactString $Contract.deviations.specified_approach_premise 'implement-tactical-note') -and
-        (Test-ExactString $Contract.deviations.new_dependency 'park-arch-deviation') -and
-        $Contract.fallbacks.question_max_per_turn -is [long] -and
-        $Contract.fallbacks.question_max_per_turn -eq 1 -and
-        (Test-ExactString $Contract.fallbacks.workflow_unavailable 'SDD') -and
-        (Test-ExactString $Contract.fallbacks.task_list_unavailable 'skip') -and
-        (Test-ExactString $Contract.fallbacks.model_unavailable 'park-needs-user') -and
-        (Test-ExactString $Contract.fallbacks.reviewer_unavailable 'park-needs-user') -and
-        (Test-ExactString $Contract.fallbacks.context_without_telemetry 'persist-and-handoff-never-estimate') -and
-        $capture.Count -eq 2 -and
-        (Test-ExactString $capture[0] 'BASE_BRANCH') -and
-        (Test-ExactString $capture[1] 'BASE_SHA') -and
-        $Contract.git.before_branch -is [bool] -and $Contract.git.before_branch -and
-        $Contract.git.guard_auto_deploy -is [bool] -and $Contract.git.guard_auto_deploy
-}
-
-function Test-GuardProse {
-    param([Parameter(Mandatory)] [string]$Text)
-
-    $required = 'Before merge or push, determine whether the action triggers a production deploy; if it does, park it as a hard-stop and ask the queued deploy question before proceeding.'
-    return $Text.Contains($required, [System.StringComparison]::Ordinal)
-}
-
-function Test-ReadmeInvocation {
-    param([Parameter(Mandatory)] [string]$Text)
-
-    $claudeLine = 'Claude Code: invoke `/fuck-it-we-ball [plan-or-work]`.'
-    $codexLine = 'Codex: invoke `$fuck-it-we-ball [plan-or-work]`.'
-    return $Text.Contains($claudeLine, [System.StringComparison]::Ordinal) -and
-        $Text.Contains($codexLine, [System.StringComparison]::Ordinal)
+    $results.Add([pscustomobject]@{ Name = $Name; Passed = $Passed; Requirement = $Requirement })
 }
 
 function Test-StrictFrontmatter {
-    param([Parameter(Mandatory)] [string]$Text)
+    param([string]$Text)
 
-    $match = [regex]::Match($Text, '(?s)\A---\r?\n(?<yaml>.*?)\r?\n---(?:\r?\n)')
-    if (-not $match.Success) {
-        return $false
-    }
-
-    $lines = @($match.Groups['yaml'].Value -split '\r?\n')
-    if ($lines.Count -ne 2) {
-        return $false
-    }
-
-    $name = [regex]::Match($lines[0], '^name: (?<value>[a-z0-9]+(?:-[a-z0-9]+)*)$')
-    $description = [regex]::Match($lines[1], '^description: (?<value>Use when (?!.*(?:\: | #|\t)).{1,491})$')
-    return $name.Success -and $name.Groups['value'].Value -ceq 'fuck-it-we-ball' -and
-        $description.Success -and $description.Groups['value'].Value.Length -le 500
+    $pattern = '\A---\r?\nname: fuck-it-we-ball\r?\ndescription: (?<value>Use when (?![^\r\n]*(?:: | #|\t))[^\r\n]{1,491})\r?\n---\r?\n'
+    return [regex]::IsMatch($Text, $pattern)
 }
 
-$contract = Get-RuntimeContract $skill
-$contractStart = $skill.IndexOf('<!-- fiwb-runtime-contract:start -->', [System.StringComparison]::Ordinal)
-$phaseZeroStart = $skill.IndexOf('## Phase 0', [System.StringComparison]::Ordinal)
-$adapterBeforePhaseZero = $contractStart -ge 0 -and $phaseZeroStart -ge 0 -and $contractStart -lt $phaseZeroStart
+function Test-ReadmeInvocation {
+    param([string]$Text)
 
-Add-ContractResult 'runtime-contract-valid' (Test-NormalizedAdapter $contract) 'The marked JSON contract has exact supported tools, models, fallbacks, effort, and git guards.'
-Add-ContractResult 'runtime-contract-order' $adapterBeforePhaseZero 'The normalized adapter contract appears before Phase 0.'
-$adapterInstruction = 'The JSON contract below is normative: use its exact identifiers and fallbacks; never negate or reinterpret them.'
-Add-ContractResult 'runtime-adapter-prose' (($skill -match '(?im)^## Runtime adapter') -and $skill.Contains($adapterInstruction, [System.StringComparison]::Ordinal)) 'Human-readable runtime instructions make the structural contract normative.'
-Add-ContractResult 'close-auto-deploy-guard' (($null -ne $contract) -and $contract.git.guard_auto_deploy -is [bool] -and $contract.git.guard_auto_deploy -and (Test-GuardProse $skill)) 'Close contains the exact positive production-side-effect guard.'
-
-$goodFixture = @'
-{
-  "schema": 1,
-  "invocations": {"claude": "/fuck-it-we-ball", "codex": "$fuck-it-we-ball"},
-  "tools": {
-    "selection": "callable-agent-and-models",
-    "question_selection": "AskUserQuestion-if-callable-else-plain-text",
-    "question_formats": {"AskUserQuestion": "2-4-options-recommended-first", "plain-text": "single-direct-no-option-list"},
-    "plain_text_terminal": true,
-    "missing_agent": "park-needs-user",
-    "claude": {"agent": "Agent", "question": "AskUserQuestion", "workflow": "Workflow", "workflow_unit": "agent", "workflow_model_required": true, "agent_effort_field": "only-if-exposed", "dispatch_effort_declaration_required": true, "workflow_effort_required": true},
-    "codex": {"agent": "spawn_agent", "question": "plain-text", "task_list": "only-if-exposed", "fork_turns": "none", "reasoning_effort": "xhigh"}
-  },
-  "models": {
-    "claude": {"implementation": "sonnet", "judgment": "opus", "trivial": "haiku"},
-    "codex": {"implementation": "gpt-5.6-terra", "judgment": "gpt-5.6-sol", "trivial": "gpt-5.6-luna"},
-    "effort": "xhigh"
-  },
-  "persistence": {"done_checkbox": "checked", "parked_checkbox": "unchecked", "resume_state": "latest-run-log", "parked_redispatch": "only-after-user-unblocks", "bookkeeping_scope": "one-task-per-commit"},
-  "deviations": {"specified_approach_premise": "implement-tactical-note", "new_dependency": "park-arch-deviation"},
-  "fallbacks": {
-    "question_max_per_turn": 1,
-    "workflow_unavailable": "SDD",
-    "task_list_unavailable": "skip",
-    "model_unavailable": "park-needs-user",
-    "reviewer_unavailable": "park-needs-user",
-    "context_without_telemetry": "persist-and-handoff-never-estimate"
-  },
-  "git": {"capture": ["BASE_BRANCH", "BASE_SHA"], "before_branch": true, "guard_auto_deploy": true}
+    return ($Text -cmatch '(?m)^Claude Code: invoke `/fuck-it-we-ball \[plan-or-work\]`\.\r?$') -and
+        ($Text -cmatch '(?m)^Codex: invoke `\$fuck-it-we-ball \[plan-or-work\]`\.\r?$')
 }
-'@ | ConvertFrom-Json -Depth 20
 
-$negativeAgent = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeAgent.tools.codex.agent = 'never spawn_agent'
-$negativeWorkflow = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeWorkflow.fallbacks.workflow_unavailable = 'never SDD'
-$negativeOrder = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeOrder.git.before_branch = $false
-$negativeModel = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeModel.models.codex.implementation = 'gpt-5.6-sol'
-$negativeCase = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeCase.tools.codex.agent = 'SPAWN_AGENT'
-$negativeFork = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeFork.tools.codex.fork_turns = 'all'
-$negativeWorkflowUnit = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeWorkflowUnit.tools.claude.workflow_model_required = $false
-$negativeAgentEffort = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeAgentEffort.tools.claude.agent_effort_field = 'always-pass'
-$negativePersistence = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativePersistence.persistence.parked_checkbox = 'checked'
-$negativeBookkeeping = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeBookkeeping.persistence.bookkeeping_scope = 'batch-parked-tasks'
-$negativeSpecifiedApproach = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeSpecifiedApproach.deviations.specified_approach_premise = 'park-arch-deviation'
-$negativePlainTextQuestion = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativePlainTextQuestion.tools.question_formats.'plain-text' = '2-4-options'
-$negativePlainTextTerminal = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativePlainTextTerminal.tools.plain_text_terminal = $false
-$negativeReviewer = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeReviewer.fallbacks.reviewer_unavailable = 'continue-inline'
-$negativeTypes = $goodFixture | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20
-$negativeTypes.schema = '1'
-$negativeTypes.git.before_branch = 1
-$guardFixture = 'Before merge or push, determine whether the action triggers a production deploy; if it does, park it as a hard-stop and ask the queued deploy question before proceeding.'
-$negatedGuardFixture = 'Before merge or push, do not inspect whether it causes a production deploy.'
-$fixtureGate = (Test-NormalizedAdapter $goodFixture) -and
-    -not (Test-NormalizedAdapter $negativeAgent) -and
-    -not (Test-NormalizedAdapter $negativeWorkflow) -and
-    -not (Test-NormalizedAdapter $negativeOrder) -and
-    -not (Test-NormalizedAdapter $negativeModel) -and
-    -not (Test-NormalizedAdapter $negativeCase) -and
-    -not (Test-NormalizedAdapter $negativeFork) -and
-    -not (Test-NormalizedAdapter $negativeWorkflowUnit) -and
-    -not (Test-NormalizedAdapter $negativeAgentEffort) -and
-    -not (Test-NormalizedAdapter $negativePersistence) -and
-    -not (Test-NormalizedAdapter $negativeBookkeeping) -and
-    -not (Test-NormalizedAdapter $negativeSpecifiedApproach) -and
-    -not (Test-NormalizedAdapter $negativePlainTextQuestion) -and
-    -not (Test-NormalizedAdapter $negativePlainTextTerminal) -and
-    -not (Test-NormalizedAdapter $negativeReviewer) -and
-    -not (Test-NormalizedAdapter $negativeTypes) -and
-    (Test-GuardProse $guardFixture) -and
-    -not (Test-GuardProse $negatedGuardFixture)
-Add-ContractResult 'contract-negative-fixtures' $fixtureGate 'The validator rejects negated values, wrong order/roles, wrong casing/types, and negated deploy prose.'
+function Get-RuntimeAdapterText {
+    param([string]$Text)
+
+    $pattern = '(?ms)^## Runtime adapter\r?\n.*?(?=^## Phase 0\b)'
+    $match = [regex]::Match($Text, $pattern)
+    if ($match.Success) { return ($match.Value -replace '\r\n', "`n").TrimEnd() }
+}
+
+function Test-GeneratedSkillCopy {
+    param([string]$Source, [string]$Installed)
+
+    $frontmatter = '(?<front>---\n.*?\n---\n)'
+    $canonical = [regex]::Match(($Source -replace '\r\n', "`n"), '(?s)\A' + $frontmatter + '\n?(?<body>.*)\z')
+    $banner = '> Runtime: Codex — copia generada desde [^\n]+\. No editar aquí; se regenera\.\n\n'
+    $generated = [regex]::Match(($Installed -replace '\r\n', "`n"), '(?s)\A' + $frontmatter + '\n' + $banner + '(?<body>.*)\z')
+    if (-not $canonical.Success -or -not $generated.Success -or
+        $generated.Groups['front'].Value -cne $canonical.Groups['front'].Value) { return $false }
+
+    # The official generator inserts its banner and translates active Superpowers references.
+    # Contract JSON, fenced examples, link targets and all remaining prose stay literal.
+    $protected = '(?ms)^<!-- fiwb-runtime-contract:start -->$.*?^<!-- fiwb-runtime-contract:end -->$' +
+        '|^ {0,3}(?<fence>(?<marker>`|~)\k<marker>{2,})[^\n]*\n.*?(?:^ {0,3}\k<fence>\k<marker>*[ \t]*$|\z)'
+    $activeReference = '(?<![\w./:$<-])(?<!\]\()superpowers:(?<skill>[a-z0-9][a-z0-9-]*)(?![\w/:-]|\.\w)'
+    $expectedBody = [regex]::Replace($canonical.Groups['body'].Value, $protected + '|' + $activeReference, {
+        param([System.Text.RegularExpressions.Match]$Match)
+        if ($Match.Groups['skill'].Success) { return '$sp-' + $Match.Groups['skill'].Value }
+        return $Match.Value
+    })
+    return $generated.Groups['body'].Value -ceq $expectedBody
+}
+
+$expected = Get-FiWBRuntimeExpectation
+$adapterText = Get-RuntimeAdapterText $skill
+$differences = @(Compare-ContractValue (Get-FiWBRuntimeContract $skill) $expected)
+Add-ContractResult 'runtime-contract-v2' ($differences.Count -eq 0) "Schema, key types, families, numeric floors, fallbacks and Git controls. Differences: $($differences -join ', ')"
+Add-ContractResult 'runtime-contract-order' ($null -ne $adapterText -and $null -ne (Get-FiWBRuntimeContract $adapterText)) 'The sole marked contract is inside the runtime adapter before Phase 0.'
+
+$mutations = [ordered]@{
+    'tool-negated' = { param($c) $c.tools.codex.agent = 'never spawn_agent' }
+    'tool-case' = { param($c) $c.tools.codex.agent = 'SPAWN_AGENT' }
+    'fork' = { param($c) $c.tools.codex.fork_turns = 'all' }
+    'workflow-fallback' = { param($c) $c.fallbacks.workflow_unavailable = 'never SDD' }
+    'workflow-model' = { param($c) $c.tools.claude.workflow_model_required = $false }
+    'agent-effort-field' = { param($c) $c.tools.claude.agent_effort_field = 'always-pass' }
+    'capture-order' = { param($c) [array]::Reverse($c.git.capture) }
+    'before-branch' = { param($c) $c.git.before_branch = $false }
+    'auto-deploy' = { param($c) $c.git.guard_auto_deploy = $false }
+    'publish-order' = { param($c) $c.git.publish = 'automatic' }
+    'swap-roles' = { param($c) $c.models.codex.implementation.family = 'terra'; $c.models.codex.trivial.family = 'sol' }
+    'wrong-floor' = { param($c) $c.models.codex.implementation.minimum = '5.5' }
+    'floor-type' = { param($c) $c.models.codex.implementation.minimum = 5.6 }
+    'parked-checkbox' = { param($c) $c.persistence.parked_checkbox = 'checked' }
+    'bookkeeping' = { param($c) $c.persistence.bookkeeping_scope = 'batch-parked-tasks' }
+    'deviation' = { param($c) $c.deviations.specified_approach_premise = 'park-arch-deviation' }
+    'plain-question' = { param($c) $c.tools.question_formats.'plain-text' = '2-4-options' }
+    'terminal' = { param($c) $c.tools.plain_text_terminal = $false }
+    'missing-reviewer' = { param($c) $c.fallbacks.reviewer_unavailable = 'continue-inline' }
+    'schema-type' = { param($c) $c.schema = '2' }
+    'boolean-type' = { param($c) $c.git.guard_auto_deploy = 1 }
+}
+foreach ($name in $mutations.Keys) {
+    $candidate = Get-FiWBRuntimeExpectation
+    & $mutations[$name] $candidate
+    Add-ContractResult "reject-$name" (@(Compare-ContractValue $candidate $expected).Count -gt 0) 'An isolated semantic mutation is rejected.'
+}
+$duplicateContract = $skill + "`n" + $skill
+Add-ContractResult 'reject-duplicate-contract' ($null -eq (Get-FiWBRuntimeContract $duplicateContract)) 'Duplicate marked blocks cannot satisfy the contract.'
+
+$catalog = Get-FiWBCodexFixtureCatalog
+$models = Resolve-FiWBCodexModels $catalog
+$newOnly = Resolve-FiWBCodexModels @('gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.1-terra')
+$numeric = Resolve-FiWBCodexModels @('gpt-5.10-sol', 'gpt-5.6-sol', 'gpt-6.10-astra', 'gpt-6.3-astra', 'gpt-5.6-terra')
+$belowFloors = Resolve-FiWBCodexModels @('gpt-5.5-sol', 'gpt-5.99-astra', 'gpt-5.5-terra', 'gpt-99-luna')
+$missingRole = Resolve-FiWBCodexModels @('gpt-5.6-sol', 'gpt-6-astra', 'gpt-99-luna')
+Add-ContractResult 'catalog-latest-family' ($models.implementation -ceq 'gpt-6.2-sol' -and $models.judgment -ceq 'gpt-6.3-astra' -and $models.trivial -ceq 'gpt-6.1-terra') 'The latest offered model is chosen for all three roles.'
+Add-ContractResult 'catalog-deprecated-floors-absent' ($newOnly.implementation -ceq $models.implementation -and $newOnly.judgment -ceq $models.judgment -and $newOnly.trivial -ceq $models.trivial) 'Old model slugs may leave the catalog.'
+Add-ContractResult 'catalog-numeric-versions' ($numeric.implementation -ceq 'gpt-5.10-sol' -and $numeric.judgment -ceq 'gpt-6.10-astra' -and $numeric.trivial -ceq 'gpt-5.6-terra') 'Version components compare numerically and a model at the floor is valid.'
+Add-ContractResult 'catalog-no-substitution' ($null -eq $belowFloors.implementation -and $null -eq $belowFloors.judgment -and $null -eq $belowFloors.trivial -and $missingRole.implementation -ceq 'gpt-5.6-sol' -and $missingRole.judgment -ceq 'gpt-6-astra' -and $null -eq $missingRole.trivial) 'Missing families and below-floor models remain unavailable.'
 
 $frontmatterFixture = "---`nname: fuck-it-we-ball`ndescription: Use when an approved plan should run autonomously.`n---`n# Body"
-$badFrontmatterFixture = "---`nname fuck-it-we-ball`ndescription: Use when broken.`n---`n# Body"
-Add-ContractResult 'frontmatter-valid' ((Test-StrictFrontmatter $skill) -and (Test-StrictFrontmatter $frontmatterFixture) -and -not (Test-StrictFrontmatter $badFrontmatterFixture)) 'Frontmatter conforms to the strict supported YAML subset and rejects malformed syntax.'
-$readmeFixture = @'
-Claude Code: invoke `/fuck-it-we-ball [plan-or-work]`.
-Codex: invoke `$fuck-it-we-ball [plan-or-work]`.
-'@
+$badFrontmatterFixture = $frontmatterFixture.Replace('name:', 'name')
+Add-ContractResult 'frontmatter-valid' ((Test-StrictFrontmatter $skill) -and (Test-StrictFrontmatter $frontmatterFixture) -and -not (Test-StrictFrontmatter $badFrontmatterFixture)) 'The two-line frontmatter is valid and rejects malformed syntax.'
 $badReadmeFixture = 'Do not use /fuck-it-we-ball or $fuck-it-we-ball; both are unsupported.'
-Add-ContractResult 'readme-dual-invocation' ((Test-ReadmeInvocation $readme) -and (Test-ReadmeInvocation $readmeFixture) -and -not (Test-ReadmeInvocation $badReadmeFixture)) 'README contains exact positive invocation instructions for Claude and Codex.'
+Add-ContractResult 'readme-dual-invocation' ((Test-ReadmeInvocation $readme) -and -not (Test-ReadmeInvocation $badReadmeFixture)) 'The README documents both invocation tokens.'
 
-$precedence = 'Durante una corrida FIWB, el hard-stop de deploy de la skill prevalece sobre esta regla; no ejecutar ni activar producción hasta que se responda su única pregunta de autorización.'
-Add-ContractResult 'codex-global-deploy-precedence' $codexAgents.Contains($precedence, [System.StringComparison]::Ordinal) 'Codex global deploy behavior explicitly yields to FIWB.'
-Add-ContractResult 'claude-global-deploy-precedence' $claudeInstructions.Contains($precedence, [System.StringComparison]::Ordinal) 'Claude global deploy behavior explicitly yields to FIWB.'
+$generatedFixtureBody = @'
+## Runtime adapter
+`Agent` and `spawn_agent` are available where exposed.
 
-$windowsSnapshotSuffix = '.claude/projects/-home-piero-Desktop-claude/memory/infrastructure_directory.md'
-$gitBashCandidate = 'C:\Program Files\Git\bin\bash.exe'
-$locatorDeclared = $projectContext -match [regex]::Escape($windowsSnapshotSuffix) -and
-    $projectContext -match [regex]::Escape($gitBashCandidate) -and
-    $projectContext -match 'bounded fallback'
-$locatorCopiesMatch = (Get-FileHash -Algorithm SHA256 -LiteralPath $ProjectContextPath).Hash -eq
-    (Get-FileHash -Algorithm SHA256 -LiteralPath $ClaudeProjectContextPath).Hash
+## Phase 0
+Use `superpowers:writing-plans`.
+[Reference](superpowers:docs/task.md)
 
-$snapshotPath = Join-Path $env:USERPROFILE '.claude\projects\-home-piero-Desktop-claude\memory\infrastructure_directory.md'
-$catWorks = $false
-if ((Test-Path -LiteralPath $gitBashCandidate) -and (Test-Path -LiteralPath $snapshotPath)) {
-    $catOutput = & $gitBashCandidate -lc 'file=$(cygpath -u "$1") && cat -- "$file"' -- $snapshotPath 2>$null
-    $catWorks = $LASTEXITCODE -eq 0 -and ($catOutput -join "`n").Length -gt 100
+~~~
+superpowers:systematic-debugging
+~~~
+
+| Role | Choose it for |
+| --- | --- |
+| judgment | Architecture |
+| implementation | Routine work |
+'@
+$fixtureFront = "---`nname: fuck-it-we-ball`ndescription: Use when running an approved plan.`n---`n"
+$canonicalFixture = "$fixtureFront`n$generatedFixtureBody"
+$fixtureBanner = '> Runtime: Codex — copia generada desde /verified/source/SKILL.md. No editar aquí; se regenera.'
+$generatedBody = $generatedFixtureBody.Replace('superpowers:writing-plans', '$sp-writing-plans')
+$installedFixture = "$fixtureFront`n$fixtureBanner`n`n$generatedBody"
+$changedRoleFixture = $installedFixture.Replace('| judgment | Architecture |', '| implementation | Architecture |')
+$changedLiteralFixture = $installedFixture.Replace('superpowers:systematic-debugging', '$sp-systematic-debugging')
+$untranslatedFixture = $installedFixture.Replace('$sp-writing-plans', 'superpowers:writing-plans')
+Add-ContractResult 'generated-allowed-changes' (Test-GeneratedSkillCopy $canonicalFixture $installedFixture) 'The generated banner and active namespace translation are supported.'
+Add-ContractResult 'reject-generated-role-mutation' (-not (Test-GeneratedSkillCopy $canonicalFixture $changedRoleFixture)) 'The real role table after Phase 0 cannot change.'
+Add-ContractResult 'reject-generated-example-mutation' (-not (Test-GeneratedSkillCopy $canonicalFixture $changedLiteralFixture)) 'A fenced example stays literal.'
+Add-ContractResult 'reject-generated-missing-translation' (-not (Test-GeneratedSkillCopy $canonicalFixture $untranslatedFixture)) 'An active namespace must be translated.'
+
+if ($Profile -eq 'Portable') {
+    '[SKIP] installation checks (select Direct or Generated with explicit installed paths)'
 }
-Add-ContractResult 'project-context-windows-locator' ($locatorDeclared -and $locatorCopiesMatch -and $catWorks) 'Both project-context copies declare the verified candidate and bounded fallback, and Git Bash cat reads it.'
-
-$copiesMatch = $false
-if ((Test-Path -LiteralPath $CodexSkillPath) -and (Test-Path -LiteralPath $ClaudeSkillPath)) {
-    $worktreeSkillHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $skillPath).Hash
-    $codexSkillHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $CodexSkillPath).Hash
-    $claudeSkillHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $ClaudeSkillPath).Hash
-    $copiesMatch = $worktreeSkillHash -eq $codexSkillHash -and
-        $codexSkillHash -eq $claudeSkillHash -and
-        $worktreeSkillHash -eq $claudeSkillHash
+else {
+    if ($InstalledSkillPath.Count -eq 0) { throw '-InstalledSkillPath is required for Direct and Generated profiles.' }
+    foreach ($path in $InstalledSkillPath) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            Add-ContractResult "installed-$Profile" $false "Missing skill: $path"
+            continue
+        }
+        if ($Profile -eq 'Direct') {
+            $sameHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash -ceq (Get-FileHash -Algorithm SHA256 -LiteralPath $skillPath).Hash
+            Add-ContractResult 'installed-direct-parity' $sameHash "Direct copy must match source bytes: $path"
+        }
+        else {
+            $installed = Get-Content -Raw -LiteralPath $path
+            $installedContract = @(Compare-ContractValue (Get-FiWBRuntimeContract $installed) $expected)
+            $matchesGenerated = $installedContract.Count -eq 0 -and (Test-GeneratedSkillCopy $skill $installed)
+            Add-ContractResult 'installed-generated-document' $matchesGenerated "Generated copy differs only by the banner and active Superpowers translations: $path"
+        }
+    }
 }
-Add-ContractResult 'installed-copy-parity' $copiesMatch 'The worktree, .agents, and .claude skill copies are byte-identical.'
 
-$results | ForEach-Object {
-    $status = if ($_.Passed) { 'PASS' } else { 'FAIL' }
-    "[$status] $($_.Name) - $($_.Requirement)"
+foreach ($result in $results) {
+    $status = if ($result.Passed) { 'PASS' } else { 'FAIL' }
+    "[$status] $($result.Name) - $($result.Requirement)"
 }
-
 $failed = @($results | Where-Object { -not $_.Passed })
 "Summary: $($results.Count - $failed.Count) passed, $($failed.Count) failed, $($results.Count) total"
-
-if ($failed.Count -gt 0) {
-    exit 1
-}
+if ($failed.Count -gt 0) { exit 1 }

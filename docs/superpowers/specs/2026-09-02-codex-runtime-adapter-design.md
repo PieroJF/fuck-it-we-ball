@@ -1,5 +1,7 @@
 # FIWB Cross-Runtime Adapter Design
 
+> SUPERSEDED BY [Reliable FIWB runs](2026-12-30-reliable-runs-design.md). This records the September installation.
+
 ## Purpose
 
 Keep the proven Claude Code behavior of `fuck-it-we-ball` while making every mandatory instruction executable in Codex. Runtime differences must never weaken hard stops, persistence, review, or the one-question rule.

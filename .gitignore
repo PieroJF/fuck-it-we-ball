@@ -15,3 +15,11 @@ Thumbs.db
 
 # local isolated implementation worktrees
 .worktrees/
+
+# Local Python helper tests
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
